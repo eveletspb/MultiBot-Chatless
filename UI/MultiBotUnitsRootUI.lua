@@ -2724,6 +2724,57 @@ local function showGroupMaterialMailConfirmation(button)
     StaticPopup_Show("MULTIBOT_GROUP_MATERIAL_MAIL_CONFIRM", UnitName("player") or "", nil, { button = button })
 end
 
+function MultiBot.ShowInventoryCleanupResult(result)
+    local function printMessage(message)
+        if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("MultiBot: " .. message) end
+    end
+    if result.processed then
+        printMessage(string.format(MultiBot.L("cleanup.result"), result.processed, result.skipped,
+            result.sold, result.destroyed, result.failed))
+    end
+    if result.status == "ERR" then
+        printMessage(string.format(MultiBot.L("cleanup.error"), MultiBot.L("cleanup.reason." .. result.reason)))
+    end
+    for _, bot in ipairs(result.bots or {}) do
+        if bot.reason ~= "OK" then
+            printMessage(bot.name .. ": " .. MultiBot.L("cleanup.reason." .. bot.reason))
+        end
+    end
+    if MultiBot.inventory and MultiBot.inventory:IsVisible() and MultiBot.RefreshInventory then
+        MultiBot.RefreshInventory(0.5)
+    end
+end
+
+function MultiBot.ConfirmInventoryCleanup()
+    local comm, bridge = MultiBot.Comm, MultiBot.bridge
+    if not comm or not bridge or not bridge.connected or not bridge.inventoryCleanupCapable then
+        showMaterialMailUiError(MultiBot.L("cleanup.unavailable"))
+        return
+    end
+    if bridge.inventoryCleanupCommand then
+        showMaterialMailUiError(MultiBot.L("cleanup.busy"))
+        return
+    end
+    if not StaticPopupDialogs or not StaticPopup_Show then
+        showMaterialMailUiError(MultiBot.L("material.mail.confirm_unavailable"))
+        return
+    end
+    StaticPopupDialogs["MULTIBOT_INVENTORY_CLEANUP_CONFIRM"] = {
+        text = MultiBot.L("cleanup.confirm"),
+        button1 = ACCEPT,
+        button2 = CANCEL,
+        OnAccept = function()
+            if not comm.RunInventoryCleanup(MultiBot.ShowInventoryCleanupResult) then
+                showMaterialMailUiError(MultiBot.L("cleanup.send_failed"))
+            end
+        end,
+        timeout = 0,
+        hideOnEscape = 1,
+        preferredIndex = 3,
+    }
+    StaticPopup_Show("MULTIBOT_INVENTORY_CLEANUP_CONFIRM")
+end
+
 local function createAllBotsCommands(controlFrame)
     local mainButton = controlFrame.addButton("AllBotsCommands", 0, 90, "Temp", MultiBot.L("tips.allbots.commandsallbots"))
     mainButton.doLeft = function()
@@ -2740,8 +2791,11 @@ local function createAllBotsCommands(controlFrame)
         end
     end
 
-    local menuFrame = controlFrame.addFrame("AllBotsCommandsMenu", -30, 92, 32, 32, 100)
+    local menuFrame = controlFrame.addFrame("AllBotsCommandsMenu", -30, 92, 32, 32, 134)
     menuFrame:Hide()
+
+    menuFrame.addButton("CleanupAllBots", 0, 102, "inv_misc_bag_10", MultiBot.L("cleanup.tip"))
+        .doLeft = MultiBot.ConfirmInventoryCleanup
 
     MultiBot.groupMaterialMailButton = menuFrame.addButton(
         "MaterialMailAllBots",

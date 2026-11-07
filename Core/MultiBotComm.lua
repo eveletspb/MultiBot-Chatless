@@ -46,6 +46,7 @@ local CAPABILITY_STATE_FIELDS = {
   ["SUMMON_V1"] = "summonCapable",
   ["GROUP_ORDER_V1"] = "groupOrderCapable",
   ["GROUP_MATERIAL_MAIL_V1"] = "groupMaterialMailCapable",
+  ["INVENTORY_CLEANUP_V1"] = "inventoryCleanupCapable",
   ["SELF_STRATEGY_V1"] = "selfStrategyCapable",
   [SELF_ACTION_CAPABILITY] = "selfActionCapable",
   [OUTFIT_CAPABILITY] = "outfitCapable",
@@ -346,6 +347,7 @@ local function ensureBridgeState()
   state.summonCapable = state.summonCapable or false
   state.groupOrderCapable = state.groupOrderCapable or false
   state.groupMaterialMailCapable = state.groupMaterialMailCapable or false
+  state.inventoryCleanupCapable = state.inventoryCleanupCapable or false
   state.selfStrategyCapable = state.selfStrategyCapable or false
   state.selfActionCapable = state.selfActionCapable or false
   state.outfitCapable = state.outfitCapable or false
@@ -1978,6 +1980,72 @@ function MultiBot.SummonBots(scope, target, callback)
     reason = "BRIDGE_UNAVAILABLE",
   })
   return false
+end
+
+function Comm.FinishInventoryCleanup(token, result)
+  local state = ensureBridgeState()
+  local pending = state.inventoryCleanupCommand
+  if not pending or pending.token ~= token then return false end
+  state.inventoryCleanupCommand = nil
+  result.bots = pending.bots
+  if pending.callback then pending.callback(result) end
+  return true
+end
+
+function Comm.RunInventoryCleanup(callback)
+  local state = ensureBridgeState()
+  if not state.connected or not state.inventoryCleanupCapable or state.inventoryCleanupCommand then
+    return false
+  end
+  state.inventoryCleanupSeq = (state.inventoryCleanupSeq or 0) + 1
+  local token = tostring(math.floor(safeNow() * 1000)) .. "-clean-" .. state.inventoryCleanupSeq
+  state.inventoryCleanupCommand = { token = token, bots = {}, callback = type(callback) == "function" and callback or nil }
+  if not Comm.Send("RUN", "INVENTORY_CLEANUP~" .. token .. "~SMART_V1") then
+    state.inventoryCleanupCommand = nil
+    return false
+  end
+  MultiBot.TimerAfter(30, function()
+    Comm.FinishInventoryCleanup(token, { status = "ERR", reason = "TIMEOUT" })
+  end)
+  return token
+end
+
+function Comm.HandleCleanupBot(payload, state)
+  local fields = splitFields(payload or "")
+  local pending = state.inventoryCleanupCommand
+  if #fields ~= 6 or not pending or fields[1] ~= pending.token then return true end
+  local name = urlDecodeFieldStrict(fields[2], 64, false)
+  local reason = urlDecodeFieldStrict(fields[3], 64, false)
+  local sold = parseBoundedInteger(fields[4], 0, 1000)
+  local destroyed = parseBoundedInteger(fields[5], 0, 1000)
+  local failed = parseBoundedInteger(fields[6], 0, 1000)
+  if not name or not reason or not sold or not destroyed or not failed or #pending.bots >= 128 then
+    state.lastError = "CLEANUP_BOT_INVALID"
+    return true
+  end
+  pending.bots[#pending.bots + 1] = { name = name, reason = reason, sold = sold, destroyed = destroyed, failed = failed }
+  return true
+end
+
+function Comm.HandleCleanupEnd(payload, state)
+  local fields = splitFields(payload or "")
+  local pending = state.inventoryCleanupCommand
+  if #fields ~= 8 or not pending or fields[1] ~= pending.token then return true end
+  local status = fields[2]
+  local reason = urlDecodeFieldStrict(fields[3], 64, false)
+  local processed = parseBoundedInteger(fields[4], 0, 128)
+  local skipped = parseBoundedInteger(fields[5], 0, 128)
+  local sold = parseBoundedInteger(fields[6], 0, 128000)
+  local destroyed = parseBoundedInteger(fields[7], 0, 128000)
+  local failed = parseBoundedInteger(fields[8], 0, 128000)
+  if (status ~= "OK" and status ~= "PARTIAL" and status ~= "ERR") or not reason or not processed or
+      not skipped or not sold or not destroyed or not failed or processed + skipped ~= #pending.bots then
+    state.lastError = "CLEANUP_END_INVALID"
+    return true
+  end
+  Comm.FinishInventoryCleanup(pending.token, { status = status, reason = reason, processed = processed,
+    skipped = skipped, sold = sold, destroyed = destroyed, failed = failed })
+  return true
 end
 
 function Comm.IsGroupMaterialMailCapable()
@@ -5297,6 +5365,10 @@ function Comm.MarkDisconnected(reason)
     })
   end
   state.groupMaterialMailCommands = {}
+  if state.inventoryCleanupCommand then
+    Comm.FinishInventoryCleanup(state.inventoryCleanupCommand.token, { status = "ERR", reason = "DISCONNECTED" })
+  end
+  state.inventoryCleanupCapable = false
   state.connectionGeneration = state.connectionGeneration + 1
   state.connected = false
   state.server = nil
@@ -8290,6 +8362,8 @@ local STRUCTURED_OPCODE_HANDLERS = {
   TALENT_SPEC_CURRENT = handleTalentSpecCurrentResponse,
   TALENT_SPEC_APPLY_RESULT = handleTalentSpecApplyResponse,
   CRAFT_RECIPE_TARGET_RESULT = handleProfessionRecipeTargetResponse,
+  CLEANUP_BOT = Comm.HandleCleanupBot,
+  CLEANUP_END = Comm.HandleCleanupEnd,
   MATERIAL_MAIL_BEGIN = Comm.HandleMaterialMailBegin,
   MATERIAL_MAIL_SKIP = Comm.HandleMaterialMailSkip,
   MATERIAL_MAIL_END = Comm.HandleMaterialMailEnd,
@@ -10743,6 +10817,10 @@ function Comm.HandleAddonMessage(prefix, message, distribution, sender)
         elseif Comm.HandleSummonProtocolError(requestType, token, reason, state) then
           return true
         elseif Comm.HandleGroupOrderProtocolError(requestType, token, reason, state) then
+          return true
+        elseif requestType == "INVENTORY_CLEANUP" and state.inventoryCleanupCommand and
+            state.inventoryCleanupCommand.token == token then
+          Comm.FinishInventoryCleanup(token, { status = "ERR", reason = reason })
           return true
         elseif Comm.HandleGroupMaterialMailProtocolError(requestType, token, reason, state) then
           return true

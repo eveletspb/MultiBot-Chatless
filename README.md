@@ -287,3 +287,36 @@ Confirm `mod-multibot-bridge` is installed, configured, compiled and loaded by t
 ### I still see some Playerbots chat
 
 That does not automatically mean the Bridge is broken. Manual commands and a small number of intentionally retained or not-yet-migrated paths still exist while the project remains **mostly chatless**.
+
+
+### Smart inventory cleanup
+
+In **All bots commands**, click the bag icon and confirm. MultiBot sends one
+`RUN INVENTORY_CLEANUP~token~SMART_V1` request; the bridge requires
+`INVENTORY_CLEANUP_V1`. No chat-command fallback is used.
+
+The bridge processes controlled online bots within 30 yards of the requester.
+Each bot must be alive, out of combat, not trading/casting, and able to interact
+with a vendor accepting sales. The requester must also be alive and out of combat.
+
+Only bag contents are considered. Equipment, equipped bags, bank contents, keys,
+Hearthstones, ammunition, class reagents, unique usable consumables, refundable or
+trade-window items, legendary items and protected utility items are kept. Current
+quest objectives, source items and quest tools are protected even when the turn-in
+count has already been reached. Unrewarded quest starters are also kept.
+
+Playerbots evaluates every remaining item afresh, including its random suffix.
+Upgrades, useful consumables, profession materials/tools and other items marked
+for use/keeping are preserved. Unneeded items (including auction/disenchant
+candidates) are sold; zero-value candidates, including obsolete quest leftovers,
+are destroyed through the native item handler. A failed sale is kept and reported,
+so a script veto or gold cap cannot turn into accidental destruction.
+
+A batch accepts at most 128 visible bots and shares the existing 10-second heavy
+mutation cooldown. Larger selections are rejected before any item is changed.
+The chat summary reports sold/destroyed stack counts, failed operations and
+skipped bots with reasons. On timeout/disconnection, inspect bags before retrying;
+the addon never retries destructive work automatically.
+
+Validation: `luajit tests/inventory_cleanup.lua` and
+`luajit tests/audit_regressions.lua` (fake WoW APIs; no live inventory changes).
