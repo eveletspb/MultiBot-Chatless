@@ -26,14 +26,16 @@ local function newFrame(parent)
     function frame:Show() self.shown = true end
     function frame:IsVisible() return self.shown end
     frame.addButton = function(name, x, y, icon, tip)
-        local button = { parent = frame, texture = icon, tip = tip }
+        local button = { parent = frame, texture = icon, tip = tip, shown = true }
         button.setButton = function(texture, tooltip)
             button.texture, button.tip = texture, tooltip
         end
         button.setTexture = function(texture) button.texture = texture end
         button.setEnable = function() button.state = true; return button end
         button.setDisable = function() button.state = false; return button end
-        button.doHide = function() return button end
+        button.IsShown = function() return button.shown end
+        button.doHide = function() button.shown = false; return button end
+        button.doShow = function() button.shown = true; return button end
         frame.buttons[name] = button
         return button
     end
@@ -129,6 +131,22 @@ mode.doLeft(mode)
 assert(mode.state == true, "Disabling also waits for the bridge")
 finishStrategy({ status = "ok" })
 assert(mode.state == false, "An accepted disable clears the mode")
+
+UnitName = function(unit) return unit == "party1" and "Bot" or nil end
+MultiBot.OnBridgeGroupStrategies({
+    bot = { combat = "", normal = "loot, grind, stay, follow" },
+})
+assert(mode.state and mode.grind, "Initial Grind state comes from the bot snapshot")
+assert(left.buttons.Follow.shown and not left.buttons.Follow.state, "Stay takes precedence over follow")
+assert(left.buttons.Stay.texture == left.buttons.Follow.texture, "Both movement states show the same boot")
+MultiBot.OnBridgeGroupStrategies({ bot = { combat = "", normal = "follow" } })
+assert(not mode.state and left.buttons.Stay.shown and left.buttons.Stay.state)
+
+local grind = left.frames.Mode.buttons.Grind
+grind.doLeft(grind)
+assert(not mode.state, "Sending Grind does not enable the mode")
+finishStrategy({ status = "ok" })
+assert(mode.state and mode.grind, "Accepted Grind enables the mode")
 
 UnitName = function() return "Tester" end
 local appliedPosition

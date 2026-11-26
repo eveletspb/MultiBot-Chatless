@@ -5907,6 +5907,9 @@ function Comm.ApplyStatesPayload(payload)
   end
 
   debugPrint("ADDON:RX", "STATES", tostring(applied))
+  if MultiBot.OnBridgeGroupStrategies then
+    MultiBot.OnBridgeGroupStrategies(ensureBridgeState().states)
+  end
   return applied
 end
 
@@ -6184,6 +6187,9 @@ function Comm.ApplyStatesEndPayload(payload)
 
   clearStateRequest(state, token)
   debugPrint("ADDON:RX", "STATES_END", token, sentCount)
+  if MultiBot.OnBridgeGroupStrategies then
+    MultiBot.OnBridgeGroupStrategies(state.states)
+  end
   return true
 end
 

@@ -213,12 +213,7 @@ local function refreshLeftLayout()
 
             local followButton = leftRoot.buttons["Follow"]
             local stayButton = leftRoot.buttons["Stay"]
-            local followShown = followButton and followButton:IsShown()
-            local stayShown = stayButton and stayButton:IsShown()
-
-            -- Garder Follow/Stay mutuellement exclusifs en layout collapsed.
-            -- On préserve l'état courant; en cas d'état ambigu, on retombe sur Stay visible.
-            if followShown and not stayShown then
+            if leftRoot.following == false then
                 followButton:Show()
                 stayButton:Hide()
             else

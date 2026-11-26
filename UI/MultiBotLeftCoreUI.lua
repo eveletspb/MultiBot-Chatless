@@ -3,15 +3,19 @@ if not MultiBot then return end
 local MODE_FRAME_NAME = "Mode"
 local MODE_BUTTON_NAME = "Mode"
 local MODE_BUTTON_ICON = "Interface\\AddOns\\MultiBot\\Icons\\mode_passive.blp"
+local GRIND_ICON = "Interface\\AddOns\\MultiBot\\Icons\\mode_grind.blp"
+local PASSIVE_COMMAND = "co +passive,?"
+local GRIND_COMMAND = "nc +grind,-passive,-stay,?"
 local MODE_FRAME_X = -172
 local MODE_FRAME_Y = 34
+local MOVEMENT_ICON = "ability_rogue_sprint"
 
 local TANK_MODES = {
     { name = "Attack", command = "@tank do attack my target", icon = "ability_warrior_shieldbash" },
     { name = "PullBack", command = "@tank pull back", icon = "ability_hunter_disengage" },
 }
 
-local function runPassiveCommand(button, command, onApplied)
+local function runModeCommand(button, command, onApplied)
     button.commandError = nil
     local sent = MultiBot.ActionToGroup(command, function(result)
         if result.status == "ok" or result.status == "legacy" then
@@ -56,105 +60,131 @@ local function createTankerUI(tLeft)
     end
 end
 
--- MB_P1A_MODE_BLOCKED_STATE_V1_START
-local function dispatchModeToggleAction(button, enableCommand, disableCommand)
-    local wasEnabled = button.state == true
-    local command = wasEnabled and disableCommand or enableCommand
-
-    if enableCommand == "co +passive,?" then
-        return runPassiveCommand(button, command, function()
-            if wasEnabled then
-                button.setDisable()
-            else
-                button.setEnable()
-            end
-        end)
-    end
-
-    if not MultiBot.ActionToGroup(command) then
-        return false
-    end
-
-    if wasEnabled then
-        button.setDisable()
-    else
-        button.setEnable()
-    end
-    return true
-end
-
-local function bindModeToggleAction(modeButton, enableCommand, disableCommand)
-    modeButton.setEnable().doLeft = function(button)
-        dispatchModeToggleAction(button, enableCommand, disableCommand)
-    end
-end
--- MB_P1A_MODE_BLOCKED_STATE_V1_END
 local function createModeUI(tLeft)
     local modeButton = tLeft.addButton(MODE_BUTTON_NAME, -170, 0, MODE_BUTTON_ICON, MultiBot.L("tips.mode.master")).setDisable()
+
+    local function applyMode(grind, enabled)
+        if grind == nil then grind = modeButton.grind end
+        modeButton.grind = grind
+        modeButton.setTexture(grind and GRIND_ICON or MODE_BUTTON_ICON)
+        if enabled then
+            modeButton.setEnable()
+        else
+            modeButton.setDisable()
+        end
+    end
+    tLeft.applyGroupMode = applyMode
 
     modeButton.doRight = function(button)
         MultiBot.ShowHideSwitch(button.parent.frames[MODE_FRAME_NAME])
     end
 
     modeButton.doLeft = function(button)
-        dispatchModeToggleAction(button, "co +passive,?", "co -passive,?")
+        local grind, enabled = button.grind, not button.state
+        local command = grind and (enabled and GRIND_COMMAND or "follow")
+            or (enabled and PASSIVE_COMMAND or "co -passive,?")
+        runModeCommand(button, command, function()
+            applyMode(grind, enabled)
+        end)
     end
     local modeFrame = tLeft.addFrame(MODE_FRAME_NAME, MODE_FRAME_X, MODE_FRAME_Y)
     modeFrame:Hide()
 
     modeFrame.addButton("Passive", 0, 0, MODE_BUTTON_ICON, MultiBot.L("tips.mode.passive")).doLeft = function(button)
-        runPassiveCommand(modeButton, "co +passive,?", function()
+        runModeCommand(modeButton, PASSIVE_COMMAND, function()
             MultiBot.Select(tLeft, MODE_FRAME_NAME, button.texture)
-            bindModeToggleAction(modeButton, "co +passive,?", "co -passive,?")
+            applyMode(false, true)
         end)
     end
 
-    modeFrame.addButton("Grind", 0, 30, "Interface\\AddOns\\MultiBot\\Icons\\mode_grind.blp", MultiBot.L("tips.mode.grind")).doLeft = function(button)
-        if MultiBot.SelectToGroup(button.parent.parent, MODE_FRAME_NAME, button.texture, "grind") then
-            bindModeToggleAction(button.parent.parent.buttons[MODE_BUTTON_NAME], "grind", "follow")
-        end
+    modeFrame.addButton("Grind", 0, 30, GRIND_ICON, MultiBot.L("tips.mode.grind")).doLeft = function(button)
+        runModeCommand(modeButton, GRIND_COMMAND, function()
+            MultiBot.Select(tLeft, MODE_FRAME_NAME, button.texture)
+            applyMode(true, true)
+        end)
     end
 end
 
 local function createStayFollowUI(tLeft)
-    tLeft.addButton("Stay", -136, 0, "Interface\\AddOns\\MultiBot\\Icons\\command_stay.blp", MultiBot.L("tips.stallow.stay")).doLeft = function(button)
-        MultiBot.ActionToGroup("stay", function(result)
-            if result and (result.status == "ok" or result.status == "legacy") then
-                button.parent.buttons["Follow"].doShow()
-                button.parent.buttons["ExpandFollow"].setDisable()
-                button.parent.buttons["ExpandStay"].setEnable()
-                button.doHide()
+    local stay = tLeft.addButton("Stay", -136, 0, MOVEMENT_ICON, MultiBot.L("tips.stallow.stay")).setEnable(false)
+    local follow = tLeft.addButton("Follow", -136, 0, MOVEMENT_ICON, MultiBot.L("tips.stallow.follow")).setDisable(false).doHide()
+    local expandStay = tLeft.addButton("ExpandStay", -136, 0, MOVEMENT_ICON, MultiBot.tips.expand.stay).setEnable(false).doHide()
+    local expandFollow = tLeft.addButton("ExpandFollow", -170, 0, MOVEMENT_ICON, MultiBot.tips.expand.follow).setEnable().doHide()
+
+    local function applyFollowing(following)
+        tLeft.following = following
+        if following then
+            expandStay.setDisable().setEnable(false)
+            expandFollow.setEnable()
+        else
+            expandStay.setEnable().setDisable(false)
+            expandFollow.setDisable()
+        end
+        if not expandStay:IsShown() then
+            if following then
+                follow.doHide()
+                stay.doShow()
+            else
+                stay.doHide()
+                follow.doShow()
             end
+        end
+    end
+    tLeft.applyFollowing = applyFollowing
+
+    local function changeMovement(button, command)
+        runModeCommand(button, command, function()
+            applyFollowing(command == "follow")
         end)
     end
 
-    tLeft.addButton("Follow", -136, 0, "Interface\\AddOns\\MultiBot\\Icons\\command_follow.blp", MultiBot.L("tips.stallow.follow")).doHide().doLeft = function(button)
-        MultiBot.ActionToGroup("follow", function(result)
-            if result and (result.status == "ok" or result.status == "legacy") then
-                button.parent.buttons["Stay"].doShow()
-                button.parent.buttons["ExpandFollow"].setEnable()
-                button.parent.buttons["ExpandStay"].setDisable()
-                button.doHide()
-            end
-        end)
+    stay.doLeft = function(button) changeMovement(button, "stay") end
+    expandStay.doLeft = stay.doLeft
+    follow.doLeft = function(button) changeMovement(button, "follow") end
+    expandFollow.doLeft = follow.doLeft
+end
+
+local function hasStrategy(list, name)
+    for strategy in list:gmatch("[^,]+") do
+        if strategy:match("^%s*(.-)%s*$") == name then
+            return true
+        end
+    end
+    return false
+end
+
+local function applyGroupStrategies(tLeft, states)
+    local raidCount = GetNumRaidMembers()
+    local prefix, count = "raid", raidCount
+    if raidCount == 0 then
+        prefix, count = "party", GetNumPartyMembers()
     end
 
-    tLeft.addButton("ExpandStay", -136, 0, "Interface\\AddOns\\MultiBot\\Icons\\command_stay.blp", MultiBot.tips.expand.stay).doHide().setDisable().doLeft = function(button)
-        MultiBot.ActionToGroup("stay", function(result)
-            if result and (result.status == "ok" or result.status == "legacy") then
-                button.parent.buttons["ExpandFollow"].setDisable()
-                button.setEnable()
+    local bots, grinding, passive, staying, following = 0, 0, 0, 0, 0
+    for index = 1, count do
+        local name = UnitName(prefix .. index)
+        local state = name and states[name:lower()]
+        if state then
+            bots = bots + 1
+            if hasStrategy(state.normal, "grind") then grinding = grinding + 1 end
+            if hasStrategy(state.combat, "passive") then passive = passive + 1 end
+            if hasStrategy(state.normal, "stay") then
+                staying = staying + 1
+            elseif hasStrategy(state.normal, "follow") then
+                following = following + 1
             end
-        end)
+        end
     end
-
-    tLeft.addButton("ExpandFollow", -170, 0, "Interface\\AddOns\\MultiBot\\Icons\\command_follow.blp", MultiBot.tips.expand.follow).doHide().doLeft = function(button)
-        MultiBot.ActionToGroup("follow", function(result)
-            if result and (result.status == "ok" or result.status == "legacy") then
-                button.parent.buttons["ExpandStay"].setDisable()
-                button.setEnable()
-            end
-        end)
+    if bots == 0 then return end
+    if grinding == bots then
+        tLeft.applyGroupMode(true, true)
+    elseif passive == bots then
+        tLeft.applyGroupMode(false, true)
+    else
+        tLeft.applyGroupMode(nil, false)
+    end
+    if staying == bots or following == bots then
+        tLeft.applyFollowing(following == bots)
     end
 end
 
@@ -179,6 +209,9 @@ function MultiBot.InitializeLeftCoreUI(tLeft)
 
     createModeUI(tLeft)
     createStayFollowUI(tLeft)
+    MultiBot.OnBridgeGroupStrategies = function(states)
+        applyGroupStrategies(tLeft, states)
+    end
 
     if MultiBot.BindShiftRightSwapButtons then
         MultiBot.BindShiftRightSwapButtons(tLeft, "LeftRoot", {
