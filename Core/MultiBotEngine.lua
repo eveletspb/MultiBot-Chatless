@@ -546,14 +546,8 @@ local function _mbWarnStrategyMutationBlocked(commandScope, target, reason)
 	local detail = _mbStrategyReasonText(reason or "STRATEGY_REJECTED")
 	local message = string.format(MultiBot.L("strategy.warning.blocked"), subject, detail)
 
-	if(DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage) then
-		DEFAULT_CHAT_FRAME:AddMessage(message)
-	elseif(type(print) == "function") then
-		print(message)
-	end
-
-	if(UIErrorsFrame and UIErrorsFrame.AddMessage) then
-		UIErrorsFrame:AddMessage(string.format(MultiBot.L("strategy.warning.refused"), subject), 1, 0.25, 0.25, 1)
+	if(MultiBot.dprint) then
+		MultiBot.dprint("STRATEGY", message)
 	end
 end
 
@@ -572,7 +566,7 @@ local function _mbRefreshStrategyState(commandScope, target)
 	end
 end
 
-local function _mbRouteStrategyMutation(action, commandScope, target)
+local function _mbRouteStrategyMutation(action, commandScope, target, onComplete)
 	local mutationScope, changes = _mbParseStrategyMutation(action)
 	if(not mutationScope) then return MB_STRATEGY_ROUTE_NOT_STRATEGY end
 
@@ -606,6 +600,7 @@ local function _mbRouteStrategyMutation(action, commandScope, target)
 		end
 
 		_mbRefreshStrategyState(commandScope, target)
+		if(type(onComplete) == "function") then onComplete(result) end
 	end)
 
 	if(token ~= false and token ~= nil) then
@@ -916,7 +911,7 @@ MultiBot.ActionToGroup = function(pAction, onComplete)
 			return false, "blocked"
 		end
 
-		local route = _mbRouteStrategyMutation(pAction, "RAID", "")
+		local route = _mbRouteStrategyMutation(pAction, "RAID", "", onComplete)
 		if(route == MB_STRATEGY_ROUTE_BRIDGE) then
 			return true
 		end
@@ -924,7 +919,7 @@ MultiBot.ActionToGroup = function(pAction, onComplete)
 			return false
 		end
 		MultiBot.SendChatMessage(pAction, "RAID")
-		if(orderRoute == MB_GROUP_ORDER_ROUTE_LEGACY and type(onComplete) == "function") then
+		if((orderRoute == MB_GROUP_ORDER_ROUTE_LEGACY or route == MB_STRATEGY_ROUTE_LEGACY) and type(onComplete) == "function") then
 			onComplete({ status = "legacy", command = pAction })
 		end
 		return true
@@ -939,7 +934,7 @@ MultiBot.ActionToGroup = function(pAction, onComplete)
 			return false, "blocked"
 		end
 
-		local route = _mbRouteStrategyMutation(pAction, "PARTY", "")
+		local route = _mbRouteStrategyMutation(pAction, "PARTY", "", onComplete)
 		if(route == MB_STRATEGY_ROUTE_BRIDGE) then
 			return true
 		end
@@ -947,7 +942,7 @@ MultiBot.ActionToGroup = function(pAction, onComplete)
 			return false
 		end
 		MultiBot.SendChatMessage(pAction, "PARTY")
-		if(orderRoute == MB_GROUP_ORDER_ROUTE_LEGACY and type(onComplete) == "function") then
+		if((orderRoute == MB_GROUP_ORDER_ROUTE_LEGACY or route == MB_STRATEGY_ROUTE_LEGACY) and type(onComplete) == "function") then
 			onComplete({ status = "legacy", command = pAction })
 		end
 		return true
@@ -970,7 +965,9 @@ MultiBot.ActionToGroup = function(pAction, onComplete)
 		return false, "blocked"
 	end
 
-	MultiBot.SendChatMessage(MultiBot.L("info.group"), "SAY")
+	if not _mbParseStrategyMutation(pAction) then
+		MultiBot.SendChatMessage(MultiBot.L("info.group"), "SAY")
+	end
 	return false
 end
 -- MB_P1_STRATEGY_NO_SILENT_CHAT_FALLBACK_V1_END
@@ -1915,6 +1912,7 @@ MultiBot.newButton = function(pParent, pX, pY, pSize, pTexture, pTip, oTemplate)
 		if(type(button.tip) == "string") then
 			GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT", 0 - button.size, 2)
 			if(string.sub(button.tip, 1, 1) == "|") then GameTooltip:SetHyperlink(button.tip) else GameTooltip:SetText(button.tip) end
+			if(button.commandError) then GameTooltip:AddLine(button.commandError, 1, 0.25, 0.25, true) end
 			GameTooltip:Show()
 			return
 		end

@@ -32,20 +32,6 @@ local function NormalizeDistance(value)
     return tostring(distance)
 end
 
-local function RunDisperseCommand(command)
-    if not MultiBot or not MultiBot.Comm or not MultiBot.Comm.RunPositionCommand then
-        DEFAULT_CHAT_FRAME:AddMessage(L("disperse.bridge.required", "Position bridge is not connected."))
-        return false
-    end
-
-    local ok = MultiBot.Comm.RunPositionCommand("ALL", "", command)
-    if not ok then
-        DEFAULT_CHAT_FRAME:AddMessage(L("disperse.bridge.required", "Position bridge is not connected."))
-    end
-
-    return ok
-end
-
 function MultiBot.BuildDisperseUI(tLeft)
     if not tLeft or MultiBot.frames.disperse then
         return MultiBot.frames.disperse
@@ -71,17 +57,24 @@ function MultiBot.BuildDisperseUI(tLeft)
         self:ClearFocus()
     end)
 
+    local function runDisperseCommand(command)
+        local comm = MultiBot.Comm
+        button.commandError = nil
+        if not comm or not comm.RunPositionCommand or not comm.RunPositionCommand("ALL", "", command) then
+            button.commandError = L("disperse.bridge.required", "Position bridge is not connected.")
+        end
+    end
+
     local function setDistance()
         local distance = NormalizeDistance(input:GetText())
         if not distance then
-            DEFAULT_CHAT_FRAME:AddMessage(L("disperse.invalid_distance", "Enter a distance between 1 and 100 yards."))
+            button.commandError = L("disperse.invalid_distance", "Enter a distance between 1 and 100 yards.")
             return
         end
 
-        lastDistance = distance
         input:SetText(distance)
         input:ClearFocus()
-        RunDisperseCommand("disperse set " .. distance)
+        runDisperseCommand("disperse set " .. distance)
     end
 
     input:SetScript("OnEnterPressed", function()
@@ -94,7 +87,7 @@ function MultiBot.BuildDisperseUI(tLeft)
     local disableButton = menu.addButton("Disable", -3.5, 27, "spell_nature_sleep", L("tips.disperse.disable", "Disable disperse"))
     disableButton.doLeft = function()
         input:ClearFocus()
-        RunDisperseCommand("disperse disable")
+        runDisperseCommand("disperse disable")
     end
 
     local function updateClickBlocker()
@@ -108,19 +101,11 @@ function MultiBot.BuildDisperseUI(tLeft)
             input:Show()
             setButton:doShow()
             disableButton:doShow()
-
-            if button then
-                button.setEnable()
-            end
         else
             input:Hide()
             setButton:doHide()
             disableButton:doHide()
-
-            if button then
-                button.setDisable()
-            end
-       end
+        end
 
         updateClickBlocker()
     end
@@ -157,7 +142,22 @@ function MultiBot.BuildDisperseUI(tLeft)
 
     button.doRight = function()
         hideDisperseMenu()
-        RunDisperseCommand("disperse disable")
+        runDisperseCommand("disperse disable")
+    end
+
+    MultiBot.OnPositionCommandApplied = function(command, executed)
+        if executed <= 0 then
+            button.commandError = L("disperse.confirm.none", "Disperse was not applied to any bot.")
+            return
+        end
+        button.commandError = nil
+        local distance = command:match("^disperse set%s+(.+)$")
+        if distance then
+            lastDistance = distance
+            button.setEnable()
+        elseif command == "disperse disable" then
+            button.setDisable()
+        end
     end
 
     hideDisperseMenu()

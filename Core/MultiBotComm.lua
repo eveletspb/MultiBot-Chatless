@@ -663,22 +663,18 @@ local function L(key, fallback)
   return fallback or key
 end
 
-local function systemMessage(message)
+local function showCommandFeedback(message)
   message = trim(message)
   if message == "" then
     return
   end
 
-  if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-    DEFAULT_CHAT_FRAME:AddMessage(message)
-  elseif type(print) == "function" then
-    print(message)
+  if UIErrorsFrame and UIErrorsFrame.AddMessage then
+    UIErrorsFrame:AddMessage(message, 1, 0.82, 0, 1)
   end
 end
 
-function MultiBot.AddStatusChatLine(message)
-  systemMessage("|cff33ff99MultiBot|r: " .. tostring(message or ""))
-end
+MultiBot.ShowCommandFeedback = showCommandFeedback
 
 function Comm.GetBridgeCommandReasonText(reason)
   reason = string.upper(trim(reason or "UNKNOWN"))
@@ -697,15 +693,18 @@ end
 
 function MultiBot.NotifyBridgeCommandResult(result)
   result = type(result) == "table" and result or {}
+  if result.command == "stay" or result.command == "follow" then
+    return
+  end
   local label = Comm.GetBridgeCommandLabel(result)
   local matched = tonumber(result.matched) or 0
   local succeeded = tonumber(result.succeeded) or 0
   local failed = tonumber(result.failed) or 0
 
   if result.status == "ok" then
-    MultiBot.AddStatusChatLine(string.format(L("command.status.result.ok", "%s: applied to %d/%d bot(s)."), label, succeeded, matched))
+    showCommandFeedback(string.format(L("command.status.result.ok", "%s: applied to %d/%d bot(s)."), label, succeeded, matched))
   elseif result.status == "partial" then
-    MultiBot.AddStatusChatLine(string.format(
+    showCommandFeedback(string.format(
       L("command.status.result.partial", "%s: applied to %d/%d bot(s), failed: %d (%s)."),
       label,
       succeeded,
@@ -714,7 +713,7 @@ function MultiBot.NotifyBridgeCommandResult(result)
       Comm.GetBridgeCommandReasonText(result.reason)
     ))
   else
-    MultiBot.AddStatusChatLine(string.format(
+    showCommandFeedback(string.format(
       L("command.status.result.failed", "%s: not applied (%s)."),
       label,
       Comm.GetBridgeCommandReasonText(result.reason)
@@ -2657,7 +2656,6 @@ function Comm.RunFormationCommand(scope, target, formation, callback)
         MultiBot.OnFormationCommandApplied(result)
       end
 
-      systemMessage(L("formation.confirm.timeout"))
     end)
   end
 
@@ -10587,16 +10585,6 @@ function Comm.HandleAddonMessage(prefix, message, distribution, sender)
       MultiBot.OnFormationCommandApplied(result)
     end
 
-    if success <= 0 then
-      systemMessage(L("formation.confirm.none"))
-    elseif failure > 0 then
-      systemMessage(string.format(
-        L("formation.confirm.partial"),
-        success,
-        failure
-      ))
-    end
-
     return true
   end
 
@@ -10686,17 +10674,8 @@ function Comm.HandleAddonMessage(prefix, message, distribution, sender)
     local executed = tonumber(executedText) or 0
     local command = trim(urlDecodeField(encodedCommand))
 
-    if executed > 0 then
-      local distance = string.match(command, "^disperse set%s+(.+)$")
-
-      if distance then
-        systemMessage(string.format(
-          L("disperse.confirm.set", "Disperse set to %s yards."),
-          distance
-        ))
-      elseif command == "disperse disable" then
-        systemMessage(L("disperse.confirm.disable", "Disperse disabled."))
-      end
+    if MultiBot.OnPositionCommandApplied then
+      MultiBot.OnPositionCommandApplied(command, executed)
     end
 
     return true
@@ -10714,35 +10693,8 @@ function Comm.HandleAddonMessage(prefix, message, distribution, sender)
     local executed = tonumber(executedText) or 0
     local command = string.lower(trim(urlDecodeField(encodedCommand)))
 
-    if executed <= 0 then
-      systemMessage(L("loot.confirm.none", "Loot command was not applied to any bot."))
-      return true
-    end
-
     if MultiBot.OnLootCommandApplied then
       MultiBot.OnLootCommandApplied(command, executed)
-    end
-
-    if command == "nc +loot" then
-      systemMessage(string.format(L("loot.confirm.enable", "Loot enabled for %d bot(s)."), executed))
-      return true
-    end
-
-    if command == "nc -loot" then
-      systemMessage(string.format(L("loot.confirm.disable", "Loot disabled for %d bot(s)."), executed))
-      return true
-    end
-
-    local profile = command:match("^ll%s+([%w_%-]+)$")
-    if profile then
-      local profileName = ({
-        all = L("loot.profile.all", "All"),
-        normal = L("loot.profile.normal", "Normal"),
-        gray = L("loot.profile.gray", "Gray"),
-        disenchant = L("loot.profile.disenchant", "Disenchant"),
-      })[profile] or profile
-
-      systemMessage(string.format(L("loot.confirm.profile", "Loot profile set to %s for %d bot(s)."), profileName, executed))
     end
 
     return true

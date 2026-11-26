@@ -11,6 +11,21 @@ local TANK_MODES = {
     { name = "PullBack", command = "@tank pull back", icon = "ability_hunter_disengage" },
 }
 
+local function runPassiveCommand(button, command, onApplied)
+    button.commandError = nil
+    local sent = MultiBot.ActionToGroup(command, function(result)
+        if result.status == "ok" or result.status == "legacy" then
+            onApplied()
+        else
+            button.commandError = MultiBot.Comm.GetBridgeCommandReasonText(result.reason)
+        end
+    end)
+    if not sent then
+        button.commandError = string.format(MultiBot.L("strategy.warning.refused", "Strategy command refused - %s"), command)
+    end
+    return sent
+end
+
 local function createTankerUI(tLeft)
     local button = tLeft.addButton("Tanker", -238, 0, TANK_MODES[1].icon, "")
     local menu = tLeft.addFrame("Tanker", -240, 34)
@@ -46,6 +61,16 @@ local function dispatchModeToggleAction(button, enableCommand, disableCommand)
     local wasEnabled = button.state == true
     local command = wasEnabled and disableCommand or enableCommand
 
+    if enableCommand == "co +passive,?" then
+        return runPassiveCommand(button, command, function()
+            if wasEnabled then
+                button.setDisable()
+            else
+                button.setEnable()
+            end
+        end)
+    end
+
     if not MultiBot.ActionToGroup(command) then
         return false
     end
@@ -78,9 +103,10 @@ local function createModeUI(tLeft)
     modeFrame:Hide()
 
     modeFrame.addButton("Passive", 0, 0, MODE_BUTTON_ICON, MultiBot.L("tips.mode.passive")).doLeft = function(button)
-        if MultiBot.SelectToGroup(button.parent.parent, MODE_FRAME_NAME, button.texture, "co +passive,?") then
-            bindModeToggleAction(button.parent.parent.buttons[MODE_BUTTON_NAME], "co +passive,?", "co -passive,?")
-        end
+        runPassiveCommand(modeButton, "co +passive,?", function()
+            MultiBot.Select(tLeft, MODE_FRAME_NAME, button.texture)
+            bindModeToggleAction(modeButton, "co +passive,?", "co -passive,?")
+        end)
     end
 
     modeFrame.addButton("Grind", 0, 30, "Interface\\AddOns\\MultiBot\\Icons\\mode_grind.blp", MultiBot.L("tips.mode.grind")).doLeft = function(button)

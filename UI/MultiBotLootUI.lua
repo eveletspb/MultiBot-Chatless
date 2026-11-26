@@ -33,20 +33,6 @@ local function NormalizeLootCommand(command)
     return string.lower((command or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-local function RunLootCommand(command)
-    if not MultiBot or not MultiBot.Comm or not MultiBot.Comm.RunLootCommand then
-        DEFAULT_CHAT_FRAME:AddMessage(L("loot.bridge.required", "Loot bridge is not connected."))
-        return false
-    end
-
-    local ok = MultiBot.Comm.RunLootCommand("ALL", "", command)
-    if not ok then
-        DEFAULT_CHAT_FRAME:AddMessage(L("loot.bridge.required", "Loot bridge is not connected."))
-    end
-
-    return ok
-end
-
 -- MB_LOOT_RULE_ITEM_V1_UI_BEGIN
 local function ShowLootItemMessage(message, ok)
     message = tostring(message or "")
@@ -60,8 +46,6 @@ local function ShowLootItemMessage(message, ok)
         else
             UIErrorsFrame:AddMessage(message, 1.0, 0.2, 0.2, 1.0)
         end
-    elseif DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-        DEFAULT_CHAT_FRAME:AddMessage(message)
     end
 end
 
@@ -172,6 +156,14 @@ function MultiBot.BuildLootUI(tLeft)
     menu:SetWidth(24)
     menu:SetHeight(218)
 
+    local function runLootCommand(command)
+        local comm = MultiBot.Comm
+        button.commandError = nil
+        if not comm or not comm.RunLootCommand or not comm.RunLootCommand("ALL", "", command) then
+            button.commandError = L("loot.bridge.required", "Loot bridge is not connected.")
+        end
+    end
+
     local function updateClickBlocker()
         if MultiBot.RequestClickBlockerUpdate then
             MultiBot.RequestClickBlockerUpdate(menu)
@@ -204,9 +196,9 @@ function MultiBot.BuildLootUI(tLeft)
             end
 
             if lootVisualState.enabled == true then
-                button.setEnable(false)
+                button.setEnable()
             else
-                button.setDisable(false)
+                button.setDisable()
             end
         end
     end
@@ -214,8 +206,10 @@ function MultiBot.BuildLootUI(tLeft)
     MultiBot.OnLootCommandApplied = function(command, executed)
         local applied = tonumber(executed) or 0
         if applied <= 0 then
+            button.commandError = L("loot.confirm.none", "Loot command was not applied to any bot.")
             return
         end
+        button.commandError = nil
 
         command = NormalizeLootCommand(command)
 
@@ -267,7 +261,7 @@ function MultiBot.BuildLootUI(tLeft)
         local menuButton = menu.addButton("Loot" .. entry.key, 0, (index - 1) * 24, entry.icon, L(entry.tip, entry.fallback))
         menuButton.doLeft = function()
             if entry.command then
-                RunLootCommand(entry.command)
+                runLootCommand(entry.command)
             elseif entry.action then
                 ShowLootRuleItemPrompt(entry.action)
             end
@@ -291,7 +285,7 @@ function MultiBot.BuildLootUI(tLeft)
 
     button.doRight = function()
         hideLootMenu()
-        RunLootCommand("nc -loot")
+        runLootCommand("nc -loot")
     end
 
     hideLootMenu()

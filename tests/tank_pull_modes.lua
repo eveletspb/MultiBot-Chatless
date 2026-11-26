@@ -30,6 +30,7 @@ local function newFrame(parent)
         button.setButton = function(texture, tooltip)
             button.texture, button.tip = texture, tooltip
         end
+        button.setTexture = function(texture) button.texture = texture end
         button.setEnable = function() button.state = true; return button end
         button.setDisable = function() button.state = false; return button end
         button.doHide = function() return button end
@@ -102,4 +103,44 @@ raidMembers, partyMembers = 0, 0
 assert(not MultiBot.ActionToGroup("@tank pull back"))
 assert(notices[#notices].reason == "NO_GROUP")
 assert(#sent == before)
+
+partyMembers = 4
+MultiBot.bridge.strategyMutationCapable = true
+local finishStrategy
+MultiBot.Comm.RunStrategyCommand = function(_, _, _, _, callback)
+    finishStrategy = callback
+    return "test-strategy"
+end
+MultiBot.Comm.RequestStates = function() return true end
+local mode = left.buttons.Mode
+local feedback = {}
+UIErrorsFrame = { AddMessage = function(_, message) feedback[#feedback + 1] = message end }
+DEFAULT_CHAT_FRAME = { AddMessage = function() error("Unexpected command feedback in chat") end }
+mode.doLeft(mode)
+assert(mode.state == false, "Sending a strategy command does not enable the mode")
+finishStrategy({ status = "failed", reason = "FORBIDDEN" })
+assert(mode.state == false, "Rejected strategy leaves the button off")
+assert(mode.commandError and #feedback == 0, "Rejection stays on the button")
+left.frames.Mode.buttons.Passive.doLeft(left.frames.Mode.buttons.Passive)
+assert(mode.state == false, "Selecting Passive waits for the bridge")
+finishStrategy({ status = "ok" })
+assert(mode.state == true and not mode.commandError, "An accepted strategy enables the mode")
+mode.doLeft(mode)
+assert(mode.state == true, "Disabling also waits for the bridge")
+finishStrategy({ status = "ok" })
+assert(mode.state == false, "An accepted disable clears the mode")
+
+UnitName = function() return "Tester" end
+local appliedPosition
+MultiBot.OnPositionCommandApplied = function(command, executed)
+    if executed > 0 then appliedPosition = command end
+end
+local function receivePositionAck(executed, command)
+    return MultiBot.Comm.HandleAddonMessage("MBOT",
+        "POSITION_ACK~ALL~~token~" .. executed .. "~" .. command, "WHISPER", "Tester")
+end
+assert(receivePositionAck(1, "disperse set 10"))
+assert(appliedPosition == "disperse set 10" and #feedback == 0)
+assert(receivePositionAck(0, "disperse disable"))
+assert(appliedPosition == "disperse set 10")
 print("tank pull modes: UI selection, persistence, party/raid routing and rejection checks passed")

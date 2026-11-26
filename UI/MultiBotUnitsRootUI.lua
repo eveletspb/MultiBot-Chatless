@@ -2560,16 +2560,10 @@ local MATERIAL_MAIL_REASON_ORDER = {
 local function showMaterialMailUiError(message)
     if UIErrorsFrame and UIErrorsFrame.AddMessage then
         UIErrorsFrame:AddMessage(message, 1, 0.2, 0.2, 1)
-    elseif DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-        DEFAULT_CHAT_FRAME:AddMessage(message)
     end
 end
 
-local function addMaterialMailChatLine(message)
-    if MultiBot.AddStatusChatLine then
-        MultiBot.AddStatusChatLine(message)
-    end
-end
+local showMaterialMailFeedback = MultiBot.ShowCommandFeedback
 
 local function materialMailReasonLabel(reason)
     local key = "material.mail.reason." .. tostring(reason or "UNKNOWN")
@@ -2583,26 +2577,26 @@ local function addMaterialMailReasonLines(reason, names)
         local separator = current == prefix and "" or ", "
         local candidate = current .. separator .. name
         if #candidate > 210 and current ~= prefix then
-            addMaterialMailChatLine(current)
+            showMaterialMailFeedback(current)
             current = prefix .. name
         else
             current = candidate
         end
     end
     if current ~= prefix then
-        addMaterialMailChatLine(current)
+        showMaterialMailFeedback(current)
     end
 end
 
 local function showMaterialMailResult(result)
     result = type(result) == "table" and result or {}
     if result.status == "ERR" then
-        addMaterialMailChatLine(string.format(
+        showMaterialMailFeedback(string.format(
             MultiBot.L("material.mail.result.error", "Material mail was not sent: %s."),
             materialMailReasonLabel(result.reason)
         ))
     else
-        addMaterialMailChatLine(string.format(
+        showMaterialMailFeedback(string.format(
             MultiBot.L("material.mail.result.summary", "Sent: %d bots, %d stacks, %d items, %d mails."),
             tonumber(result.sentBots) or 0,
             tonumber(result.sentStacks) or 0,
@@ -2610,7 +2604,7 @@ local function showMaterialMailResult(result)
             tonumber(result.sentMails) or 0
         ))
         if (tonumber(result.remainingStacks) or 0) > 0 then
-            addMaterialMailChatLine(string.format(
+            showMaterialMailFeedback(string.format(
                 MultiBot.L("material.mail.result.remaining", "Left with bots due to batch limits or insufficient postage: %d stacks."),
                 tonumber(result.remainingStacks) or 0
             ))
@@ -2725,19 +2719,16 @@ local function showGroupMaterialMailConfirmation(button)
 end
 
 function MultiBot.ShowInventoryCleanupResult(result)
-    local function printMessage(message)
-        if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("MultiBot: " .. message) end
-    end
     if result.processed then
-        printMessage(string.format(MultiBot.L("cleanup.result"), result.processed, result.skipped,
+        MultiBot.ShowCommandFeedback(string.format(MultiBot.L("cleanup.result"), result.processed, result.skipped,
             result.sold, result.destroyed, result.failed))
     end
     if result.status == "ERR" then
-        printMessage(string.format(MultiBot.L("cleanup.error"), MultiBot.L("cleanup.reason." .. result.reason)))
+        MultiBot.ShowCommandFeedback(string.format(MultiBot.L("cleanup.error"), MultiBot.L("cleanup.reason." .. result.reason)))
     end
     for _, bot in ipairs(result.bots or {}) do
         if bot.reason ~= "OK" then
-            printMessage(bot.name .. ": " .. MultiBot.L("cleanup.reason." .. bot.reason))
+            MultiBot.ShowCommandFeedback(bot.name .. ": " .. MultiBot.L("cleanup.reason." .. bot.reason))
         end
     end
     if MultiBot.inventory and MultiBot.inventory:IsVisible() and MultiBot.RefreshInventory then
