@@ -148,6 +148,19 @@ assert(not mode.state, "Sending Grind does not enable the mode")
 finishStrategy({ status = "ok" })
 assert(mode.state and mode.grind, "Accepted Grind enables the mode")
 
+raidMembers, partyMembers = 5, 0
+local stay, follow = left.buttons.Stay, left.buttons.Follow
+for _, movement in ipairs({ { stay, "stay", follow }, { follow, "follow", stay } }) do
+    local button, command, nextButton = unpack(movement)
+    button.doLeft(button)
+    local token = sent[#sent]:match("^GROUP_ORDER~RAID~~([^~]+)~" .. command .. "$")
+    assert(token, "A five-player raid must route movement through the RAID bridge scope")
+    assert(button.shown, "The indicator stays put until the bridge replies")
+    assert(MultiBot.Comm.HandleGroupOrderAddonMessage("GROUP_ORDER_ACK",
+        "RAID~~" .. token .. "~" .. command .. "~4~4~0~OK"))
+    assert(nextButton.shown and not button.shown)
+end
+
 UnitName = function() return "Tester" end
 local appliedPosition
 MultiBot.OnPositionCommandApplied = function(command, executed)

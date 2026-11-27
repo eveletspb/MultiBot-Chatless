@@ -902,7 +902,7 @@ MultiBot.ActionToTargetOrGroup = function(pAction)
 end
 
 MultiBot.ActionToGroup = function(pAction, onComplete)
-	if(GetNumRaidMembers() > 5) then
+	if(GetNumRaidMembers() > 0) then
 		local orderRoute, orderToken = _mbRouteGroupOrder(pAction, "RAID", "", onComplete)
 		if(orderRoute == MB_GROUP_ORDER_ROUTE_BRIDGE) then
 			return true, "bridge", orderToken
