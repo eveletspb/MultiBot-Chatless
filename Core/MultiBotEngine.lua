@@ -644,10 +644,9 @@ local function _mbRouteGroupOrder(action, commandScope, target, onComplete)
 	commandScope = string.upper(commandScope or "BOT")
 	target = target or ""
 	local comm = MultiBot.Comm
-	local bridgeReady = MultiBot.bridge
-		and MultiBot.bridge.connected == true
-		and MultiBot.bridge.groupOrderCapable == true
-		and comm
+	local bridgeReady = comm
+		and type(comm.IsGroupOrderCapable) == "function"
+		and comm.IsGroupOrderCapable(commandScope, command)
 		and type(comm.RunGroupOrderCommand) == "function"
 
 	if(not bridgeReady) then

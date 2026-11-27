@@ -162,6 +162,20 @@ for _, movement in ipairs({ { stay, "stay", follow }, { follow, "follow", stay }
 end
 
 UnitName = function() return "Tester" end
+raidMembers, partyMembers = 0, 4
+assert(MultiBot.Comm.HandleAddonMessage("MBOT", "CAPS~FOLLOW_ORDER_V1,STAY_ORDER_V1", "WHISPER", "Tester"))
+assert(not MultiBot.bridge.groupOrderCapable, "Dedicated movement commands work without GROUP_ORDER_V1")
+stay.doLeft(stay)
+local stayToken = assert(sent[#sent]:match("^STAY_ORDER~([^~]+)$"))
+assert(MultiBot.Comm.HandleAddonMessage("MBOT", "FOLLOW_ORDER_ACK~" .. stayToken .. "~4~4~0~OK", "WHISPER", "Tester"))
+assert(stay.shown and MultiBot.bridge.groupOrderCommands[stayToken], "An unrelated ACK cannot change the button")
+assert(MultiBot.Comm.HandleAddonMessage("MBOT", "STAY_ORDER_ACK~" .. stayToken .. "~4~4~0~OK", "WHISPER", "Tester"))
+assert(follow.shown and not follow.state)
+follow.doLeft(follow)
+local followToken = assert(sent[#sent]:match("^FOLLOW_ORDER~([^~]+)$"))
+assert(MultiBot.Comm.HandleAddonMessage("MBOT", "FOLLOW_ORDER_ACK~" .. followToken .. "~4~4~0~OK", "WHISPER", "Tester"))
+assert(stay.shown and stay.state)
+
 local appliedPosition
 MultiBot.OnPositionCommandApplied = function(command, executed)
     if executed > 0 then appliedPosition = command end

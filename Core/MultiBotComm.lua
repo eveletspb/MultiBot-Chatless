@@ -45,6 +45,8 @@ local CAPABILITY_STATE_FIELDS = {
   [STRATEGY_MUTATION_CAPABILITY] = "strategyMutationCapable",
   ["SUMMON_V1"] = "summonCapable",
   ["GROUP_ORDER_V1"] = "groupOrderCapable",
+  ["FOLLOW_ORDER_V1"] = "followOrderCapable",
+  ["STAY_ORDER_V1"] = "stayOrderCapable",
   ["GROUP_MATERIAL_MAIL_V1"] = "groupMaterialMailCapable",
   ["INVENTORY_CLEANUP_V1"] = "inventoryCleanupCapable",
   ["SELF_STRATEGY_V1"] = "selfStrategyCapable",
@@ -8470,9 +8472,22 @@ Comm.GROUP_ORDER_COMMANDS = Comm.GROUP_ORDER_COMMANDS or {
   ["@tank pull back"] = true,
 }
 
-function Comm.IsGroupOrderCapable()
+local function getGroupOrderRequestType(state, scope, command)
+  if scope ~= "BOT" then
+    if command == "follow" and state.followOrderCapable == true then
+      return "FOLLOW_ORDER"
+    elseif command == "stay" and state.stayOrderCapable == true then
+      return "STAY_ORDER"
+    end
+  end
+  if state.groupOrderCapable == true then
+    return "GROUP_ORDER"
+  end
+end
+
+function Comm.IsGroupOrderCapable(scope, command)
   local state = ensureBridgeState()
-  return state.connected == true and state.groupOrderCapable == true
+  return state.connected == true and getGroupOrderRequestType(state, scope, command) ~= nil
 end
 
 function Comm.FinishGroupOrderCommand(token, result)
@@ -8508,11 +8523,6 @@ function Comm.RunGroupOrderCommand(scope, target, command, callback)
     state.lastError = "GROUP_ORDER_NOT_CONNECTED"
     return false
   end
-  if state.groupOrderCapable ~= true then
-    state.lastError = "GROUP_ORDER_CAPABILITY_UNAVAILABLE"
-    return false
-  end
-
   scope = string.upper(trim(scope or "BOT"))
   target = trim(target or "")
   command = string.lower(trim(command or ""))
@@ -8521,6 +8531,11 @@ function Comm.RunGroupOrderCommand(scope, target, command, callback)
       or (scope == "BOT" and target == "")
       or (scope ~= "BOT" and target ~= "") then
     state.lastError = "GROUP_ORDER_INVALID_REQUEST"
+    return false
+  end
+  local requestType = getGroupOrderRequestType(state, scope, command)
+  if not requestType then
+    state.lastError = "GROUP_ORDER_CAPABILITY_UNAVAILABLE"
     return false
   end
   for pendingToken, pending in pairs(state.groupOrderCommands) do
@@ -8538,6 +8553,7 @@ function Comm.RunGroupOrderCommand(scope, target, command, callback)
   state.groupOrderSeq = (tonumber(state.groupOrderSeq) or 0) + 1
   local token = tostring(math.floor(safeNow() * 1000)) .. "-order-" .. tostring(state.groupOrderSeq)
   state.groupOrderCommands[token] = {
+    requestType = requestType,
     scope = scope,
     target = target,
     command = command,
@@ -8545,7 +8561,10 @@ function Comm.RunGroupOrderCommand(scope, target, command, callback)
     startedAt = safeNow(),
   }
 
-  local payload = "GROUP_ORDER~" .. scope .. "~" .. urlEncodeField(target) .. "~" .. token .. "~" .. urlEncodeField(command)
+  local payload = requestType .. "~" .. token
+  if requestType == "GROUP_ORDER" then
+    payload = "GROUP_ORDER~" .. scope .. "~" .. urlEncodeField(target) .. "~" .. token .. "~" .. urlEncodeField(command)
+  end
   if not Comm.Send("RUN", payload) then
     state.groupOrderCommands[token] = nil
     state.lastError = "GROUP_ORDER_SEND_FAILED"
@@ -8574,12 +8593,21 @@ function Comm.RunGroupOrderCommand(scope, target, command, callback)
 end
 
 function Comm.HandleGroupOrderAddonMessage(opcode, payload, state)
-  if opcode ~= "GROUP_ORDER_ACK" then
+  if opcode ~= "GROUP_ORDER_ACK" and opcode ~= "FOLLOW_ORDER_ACK" and opcode ~= "STAY_ORDER_ACK" then
     return false
   end
 
   state = type(state) == "table" and state or ensureBridgeState()
   local fields = splitFields(payload or "")
+  local requestType = opcode:sub(1, -5)
+  if requestType ~= "GROUP_ORDER" then
+    local pending = #fields == 5 and state.groupOrderCommands[trim(fields[1])]
+    if not pending or pending.requestType ~= requestType then
+      state.lastError = requestType .. "_ACK_INVALID"
+      return true
+    end
+    fields = { pending.scope, "", fields[1], pending.command, fields[2], fields[3], fields[4], fields[5] }
+  end
   if #fields ~= 8 then
     state.lastError = "GROUP_ORDER_ACK_BAD_FIELD_COUNT"
     return true
@@ -8607,6 +8635,7 @@ function Comm.HandleGroupOrderAddonMessage(opcode, payload, state)
       or reason == nil
       or succeeded + failed > matched
       or type(pending) ~= "table"
+      or pending.requestType ~= requestType
       or pending.scope ~= scope
       or string.lower(pending.target or "") ~= string.lower(target)
       or pending.command ~= command then
@@ -8615,8 +8644,8 @@ function Comm.HandleGroupOrderAddonMessage(opcode, payload, state)
   end
 
   state.connected = true
-  state.lastError = reason == "OK" and nil or ("GROUP_ORDER_" .. reason)
-  debugPrint("ADDON:RX", "GROUP_ORDER_ACK", payload or "")
+  state.lastError = reason ~= "OK" and (requestType .. "_" .. reason) or nil
+  debugPrint("ADDON:RX", opcode, payload or "")
 
   local status = "failed"
   if reason == "RATE_LIMIT" then
@@ -8645,12 +8674,13 @@ function Comm.HandleGroupOrderAddonMessage(opcode, payload, state)
 end
 
 function Comm.HandleGroupOrderProtocolError(requestType, token, reason, state)
-  if requestType ~= "GROUP_ORDER" then
+  if requestType ~= "GROUP_ORDER" and requestType ~= "FOLLOW_ORDER" and requestType ~= "STAY_ORDER" then
     return false
   end
 
   state = type(state) == "table" and state or ensureBridgeState()
-  if state.groupOrderCommands[token] then
+  local pending = state.groupOrderCommands[token]
+  if pending and pending.requestType == requestType then
     Comm.FinishGroupOrderCommand(token, {
       status = "error",
       matched = 0,
@@ -10859,6 +10889,8 @@ function Comm.OnPlayerEnteringWorld()
   state.summonCapable = false
   state.summonCommands = {}
   state.groupOrderCapable = false
+  state.followOrderCapable = false
+  state.stayOrderCapable = false
   state.groupOrderCommands = {}
   state.groupMaterialMailCapable = false
   state.groupMaterialMailCommands = {}
