@@ -1,3 +1,5 @@
+local addonName = ... or "MultiBot"
+
 -- TIMER --
 -- M11 ownership: keep this OnUpdate local.
 -- Reason: automation core hot path (invite/talent/stats/sort) depends on frame-level cadence.
@@ -1401,9 +1403,13 @@ function MultiBot.HandleMultiBotEvent(event, ...)
 
 	-- ADDON:LOADED --
 
-    if(event == "ADDON_LOADED" and arg1 == "MultiBot") then
+    if(event == "ADDON_LOADED" and arg1 == addonName) then
 	        -- Core startup helpers are now routed via lifecycle (OnInitialize/OnEnable).
 	        -- [EXISTANT] restauration des positions / états
+		MultiBot.RestoreMainBarLayout()
+		for context in pairs(MultiBot._mbShiftSwapGlobal or {}) do
+			MultiBot.ApplySavedButtonLayout(context)
+		end
 		restoreBoundFramePoints()
 
 	        -- Restore MultiBot bar visibility from saved state (default visible).

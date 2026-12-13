@@ -31,87 +31,15 @@ local UI_DEFAULTS = {
   },
 }
 
-local DB_DEFAULTS = {
-  profile = {
-    timers = {
-      stats  = DEFAULTS.stats,
-      talent = DEFAULTS.talent,
-      invite = DEFAULTS.invite,
-      sort   = DEFAULTS.sort,
-    },
-    throttle = {
-      rate = THROTTLE_DEFAULTS.rate,
-      burst = THROTTLE_DEFAULTS.burst,
-    },
-    ui = {
-      mainBar = {
-        moveLocked = UI_DEFAULTS.mainBar.moveLocked,
-      },
-    },
-  },
-}
-
-local function getLegacyTimerValue(name)
-  return MultiBotDB and MultiBotDB.timers and MultiBotDB.timers[name]
-end
-
-local function getLegacyThrottleValue(name)
-  return MultiBotDB and MultiBotDB.throttle and MultiBotDB.throttle[name]
-end
-
-local ensureTableField
-
-local function migrateLegacyConfigIntoProfile(profile)
-  if type(profile) ~= "table" then return end
-
-  local timers = ensureTableField(profile, "timers")
-  for key, defaultValue in pairs(DEFAULTS) do
-    local legacyValue = getLegacyTimerValue(key)
-    if type(legacyValue) == "number" and legacyValue > 0 then
-      timers[key] = legacyValue
-    elseif type(timers[key]) ~= "number" or timers[key] <= 0 then
-      timers[key] = defaultValue
-    end
-  end
-
-  local throttle = ensureTableField(profile, "throttle")
-  for key, defaultValue in pairs(THROTTLE_DEFAULTS) do
-    local legacyValue = getLegacyThrottleValue(key)
-    if type(legacyValue) == "number" and legacyValue > 0 then
-      throttle[key] = legacyValue
-    elseif type(throttle[key]) ~= "number" or throttle[key] <= 0 then
-      throttle[key] = defaultValue
-    end
-  end
-
-  local ui = ensureTableField(profile, "ui")
-  local mainBar = ensureTableField(ui, "mainBar")
-  if MultiBot.Store and MultiBot.Store.NormalizeMainBarSettings then
-    MultiBot.Store.NormalizeMainBarSettings(mainBar, UI_DEFAULTS.mainBar)
-    return
-  end
-  if type(mainBar.moveLocked) ~= "boolean" then
-    mainBar.moveLocked = UI_DEFAULTS.mainBar.moveLocked
-  end
-  if type(mainBar.disableAutoCollapse) ~= "boolean" then
-    mainBar.disableAutoCollapse = UI_DEFAULTS.mainBar.disableAutoCollapse
-  end
-  if type(mainBar.autoHideEnabled) ~= "boolean" then
-    mainBar.autoHideEnabled = UI_DEFAULTS.mainBar.autoHideEnabled
-  end
-  if type(mainBar.autoHideDelay) ~= "number" or mainBar.autoHideDelay <= 0 then
-    mainBar.autoHideDelay = UI_DEFAULTS.mainBar.autoHideDelay
-  end
-end
-
 local function getConfigStore(createIfMissing)
+  if MultiBotAccountSettings then return MultiBotAccountSettings end
   if createIfMissing then
     return MultiBot.Store and MultiBot.Store.EnsureProfileStore and MultiBot.Store.EnsureProfileStore()
   end
   return MultiBot.Store and MultiBot.Store.GetProfileStore and MultiBot.Store.GetProfileStore()
 end
 
-ensureTableField = function(parent, key)
+local function ensureTableField(parent, key)
   if type(parent) ~= "table" or type(key) ~= "string" or key == "" then
     return nil
   end
@@ -125,18 +53,25 @@ ensureTableField = function(parent, key)
 end
 
 function MultiBot.Config_InitDB()
-  if MultiBot.db or not aceDB then
-    return
+  if not MultiBot.db and aceDB then
+    MultiBot.db = aceDB:New("MultiBotDB", nil, true)
   end
+  if type(MultiBotAccountSettings) == "table" then return end
 
-  MultiBotDB = MultiBotDB or {}
-  local db = aceDB:New("MultiBotDB", DB_DEFAULTS, true)
-  if not db or not db.profile then
-    return
+  -- Seed once from the first character. Later logins must not replay old settings.
+  local profile = MultiBot.Store.EnsureProfileStore()
+  local shared = {}
+  local ui = profile.ui or {}
+  for key in pairs(MultiBot.Store.AccountUIKeys) do
+    shared[key] = ui[key]
   end
-
-  migrateLegacyConfigIntoProfile(db.profile)
-  MultiBot.db = db
+  shared.minimap = MultiBot.GetMinimapConfig()
+  shared.lootMasterUIEnabled = MultiBot.GetLootMasterUIEnabled()
+  MultiBotAccountSettings = {
+    timers = profile.timers or MultiBotDB.timers,
+    throttle = profile.throttle or MultiBotDB.throttle,
+    ui = shared,
+  }
 end
 
 -- Ensure SavedVariables keys exist.

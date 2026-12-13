@@ -1166,7 +1166,6 @@ function MultiBot.InitializeMainUI(tMultiBar)
     end
 
     MultiBot.ApplyMainBarMoveLockState = applyMoveLockState
-    applyMoveLockState()
 
     mainButton:SetScript("OnDragStart", function()
         markMainBarInteraction(autoHideState)
@@ -1296,8 +1295,7 @@ function MultiBot.InitializeMainUI(tMultiBar)
         "Reset",
         "Actions",
     }
-    local savedOrderValue = MultiBot.GetSavedLayoutValue and MultiBot.GetSavedLayoutValue(MAINBAR_BUTTON_ORDER_LAYOUT_KEY) or nil
-    local currentMainButtonOrder = buildResolvedOrder(defaultMainButtonOrder, splitCsv(savedOrderValue))
+    local currentMainButtonOrder = defaultMainButtonOrder
     local selectedSwapButtonName = nil
 
     local function swapMainButtons(buttonName)
@@ -1528,7 +1526,12 @@ function MultiBot.InitializeMainUI(tMultiBar)
     })
     wireShiftRightSwap(mainFrame.buttons["Actions"], "Actions")
 
-    applyMainButtonOrder(mainFrame, currentMainButtonOrder)
+    function MultiBot.RestoreMainBarLayout()
+        applyMoveLockState()
+        local savedOrder = MultiBot.GetSavedLayoutValue(MAINBAR_BUTTON_ORDER_LAYOUT_KEY)
+        currentMainButtonOrder = buildResolvedOrder(defaultMainButtonOrder, splitCsv(savedOrder))
+        applyMainButtonOrder(mainFrame, currentMainButtonOrder)
+    end
 
     return {
         mainButton = mainButton,

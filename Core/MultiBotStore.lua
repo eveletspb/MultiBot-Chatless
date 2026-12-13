@@ -48,8 +48,21 @@ function Store.EnsureProfileStore()
   return getLegacyRoot(true)
 end
 
-function Store.GetUIStore()
-  local profile = Store.GetProfileStore()
+-- Use the same keys for the initial import and subsequent UI reads and writes.
+Store.AccountUIKeys = {
+  mainBar = true, layout = true, scale = true, minimap = true, strataLevel = true,
+  mainVisible = true, lootMasterUIEnabled = true, quickFramePositions = true,
+  quickFrameVisibility = true, popupPositions = true, specDropdownPositions = true,
+}
+
+local function accountSettingsFor(childKey)
+  if not childKey or Store.AccountUIKeys[childKey] then
+    return MultiBotAccountSettings
+  end
+end
+
+function Store.GetUIStore(childKey)
+  local profile = accountSettingsFor(childKey) or Store.GetProfileStore()
   if type(profile) ~= "table" then
     return nil
   end
@@ -59,8 +72,8 @@ function Store.GetUIStore()
   return profile.ui
 end
 
-function Store.EnsureUIStore()
-  local profile = Store.EnsureProfileStore()
+function Store.EnsureUIStore(childKey)
+  local profile = accountSettingsFor(childKey) or Store.EnsureProfileStore()
   profile.ui = profile.ui or {}
   return profile.ui
 end
@@ -70,7 +83,7 @@ function Store.GetUIChildStore(childKey)
     return nil
   end
 
-  local ui = Store.GetUIStore()
+  local ui = Store.GetUIStore(childKey)
   if type(ui) ~= "table" then
     return nil
   end
@@ -88,7 +101,7 @@ function Store.EnsureUIChildStore(childKey)
     return nil
   end
 
-  local ui = Store.EnsureUIStore()
+  local ui = Store.EnsureUIStore(childKey)
   ui[childKey] = ui[childKey] or {}
   return ui[childKey]
 end
@@ -98,7 +111,7 @@ function Store.GetUIValue(key)
     return nil
   end
 
-  local ui = Store.GetUIStore()
+  local ui = Store.GetUIStore(key)
   if type(ui) ~= "table" then
     return nil
   end
@@ -111,7 +124,7 @@ function Store.SetUIValue(key, value)
     return nil
   end
 
-  local ui = Store.EnsureUIStore()
+  local ui = Store.EnsureUIStore(key)
   ui[key] = value
   return value
 end
@@ -139,22 +152,13 @@ function Store.EnsureMigrationStore()
 end
 
 function Store.GetFavoritesStore()
-  local profile = Store.GetProfileStore()
-  if type(profile) ~= "table" then
-    return nil
-  end
-
-  if type(profile.favorites) ~= "table" then
-    return nil
-  end
-
-  return profile.favorites
+  return MultiBotAccountSettings and MultiBotAccountSettings.favorites
 end
 
 function Store.EnsureFavoritesStore()
-  local profile = Store.EnsureProfileStore()
-  profile.favorites = profile.favorites or {}
-  return profile.favorites
+  local settings = MultiBotAccountSettings or Store.EnsureProfileStore()
+  settings.favorites = settings.favorites or {}
+  return settings.favorites
 end
 
 function Store.IsValidGlobalBotRosterEntry(value)

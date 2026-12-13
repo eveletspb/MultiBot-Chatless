@@ -165,7 +165,7 @@ local STRATA_LEVEL_MIGRATION_VERSION = 1
 local MAIN_VISIBLE_MIGRATION_VERSION = 1
 local QUICK_FRAME_POSITIONS_MIGRATION_VERSION = 1
 local HUNTER_PET_STANCE_MIGRATION_VERSION = 1
-local FAVORITES_MIGRATION_VERSION = 1
+local FAVORITES_MIGRATION_VERSION = 2
 local GLOBAL_BOT_STORE_MIGRATION_VERSION = 1
 
 local GLOBAL_BOT_STORE_MIGRATION_KEY = "globalBotStoreVersion"
@@ -1040,9 +1040,9 @@ callIfFunction(MultiBot.RegisterInitEventsOnce, MultiBot)
 -- ACE3 lifecycle bridge: keep legacy startup logic, but route it through
 -- OnInitialize/OnEnable so migration can stay incremental.
 local LIFECYCLE_INIT_STEPS = {
+  { name = "Config_Ensure" },
   { name = "EnsureFavorites" },
   { name = "UpdateFavoritesIndex" },
-  { name = "Config_Ensure" },
   { name = "ApplyTimersToRuntime" },
   { name = "BuildGlyphClassTable" },
   { name = "BuildOptionsPanel" },
@@ -3840,7 +3840,7 @@ MultiBot.index.classes.actives = {}
 MultiBot.index.classes.players = {}
 MultiBot.index.classes.members = {}
 MultiBot.index.classes.friends = {}
--- Per-character favorites
+-- Account favorites
 MultiBot.index.classes.favorites = {}
 MultiBot.index.actives = {}
 MultiBot.index.players = {}
@@ -3912,58 +3912,31 @@ end
 
 
 -- ============================================================================
--- FAVORITES (per-character)
+-- FAVORITES (account-wide)
 -- ============================================================================
-local function getLegacyFavoritesStore(createIfMissing)
-  local savedVars = ensureSavedVariables()
-  local favorites = savedVars.Favorites
-
-  if type(favorites) ~= "table" then
-    if not createIfMissing then
-      return nil
-    end
-
-    favorites = {}
-    savedVars.Favorites = favorites
-  end
-
-  return favorites
-end
-
-local function getFavoritesStore()
-  local favorites = MultiBot.Store and MultiBot.Store.GetFavoritesStore and MultiBot.Store.GetFavoritesStore()
-  local legacyFavorites = getLegacyFavoritesStore(false) or {}
-  local hasLegacyFavorites = next(legacyFavorites) ~= nil
-  if not favorites and hasLegacyFavorites and shouldSyncLegacyUiState(FAVORITES_MIGRATION_KEY, FAVORITES_MIGRATION_VERSION) then
-    favorites = MultiBot.Store and MultiBot.Store.EnsureFavoritesStore and MultiBot.Store.EnsureFavoritesStore()
-  end
-  if favorites then
-    if shouldSyncLegacyUiState(FAVORITES_MIGRATION_KEY, FAVORITES_MIGRATION_VERSION) then
-      for name, isFavorite in pairs(legacyFavorites) do
-        if favorites[name] == nil then
-          favorites[name] = isFavorite
-        end
-      end
-
-      markLegacyUiStateMigrated(FAVORITES_MIGRATION_KEY, FAVORITES_MIGRATION_VERSION)
-
-      -- Purge migrated legacy favorites payload to avoid stale duplicate persistence.
-      local savedVars = ensureSavedVariables()
-      savedVars.Favorites = nil
-    end
-
-    return favorites
-  end
-
-  return getLegacyFavoritesStore(false) or {}
-end
-
 function MultiBot.EnsureFavorites()
-  getFavoritesStore()
+  local favorites = MultiBot.Store.EnsureFavoritesStore()
+  if not shouldSyncLegacyUiState(FAVORITES_MIGRATION_KEY, FAVORITES_MIGRATION_VERSION) then
+    return
+  end
+
+  local function merge(source)
+    if type(source) ~= "table" then return end
+    for name, enabled in pairs(source) do
+      if enabled == true and favorites[name] == nil then
+        favorites[name] = true
+      end
+    end
+  end
+
+  merge(MultiBot.Store.GetProfileStore().favorites)
+  merge(MultiBotDB.favorites)
+  merge(MultiBotSave.Favorites)
+  markLegacyUiStateMigrated(FAVORITES_MIGRATION_KEY, FAVORITES_MIGRATION_VERSION)
 end
 
 function MultiBot.IsFavorite(name)
-  local favorites = getFavoritesStore()
+  local favorites = MultiBot.Store.GetFavoritesStore()
   return favorites and favorites[name] == true
 end
 
@@ -4047,7 +4020,7 @@ function MultiBot.EnsureFavoriteButtons(favorites)
     return 0
   end
 
-  favorites = favorites or getFavoritesStore()
+  favorites = favorites or MultiBot.Store.GetFavoritesStore()
   local created = 0
 
   for name, isFavorite in pairs(favorites or {}) do
@@ -4113,7 +4086,7 @@ function MultiBot.EnsureFavoriteButtons(favorites)
 end
 
 function MultiBot.UpdateFavoritesIndex()
-  local favorites = getFavoritesStore()
+  local favorites = MultiBot.Store.GetFavoritesStore()
   local units = MultiBot.frames
       and MultiBot.frames["MultiBar"]
       and MultiBot.frames["MultiBar"].frames
@@ -4139,13 +4112,8 @@ function MultiBot.UpdateFavoritesIndex()
 end
 
 function MultiBot.SetFavorite(name, isFav)
-  local favorites = MultiBot.Store and MultiBot.Store.EnsureFavoritesStore and MultiBot.Store.EnsureFavoritesStore()
-  if not favorites then
-    favorites = getLegacyFavoritesStore(true)
-  end
-  if isFav then favorites[name] = true
-           else favorites[name] = nil
-  end
+  -- An explicit removal must win over an old list from a character logging in later.
+  MultiBot.Store.EnsureFavoritesStore()[name] = not not isFav
 
   if isFav then
     local detail = MultiBot.GetCachedBridgeDetail
