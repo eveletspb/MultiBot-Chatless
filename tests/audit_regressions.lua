@@ -154,13 +154,25 @@ CreateFrame = function()
     frames[#frames + 1] = frame
     return frame
 end
+local ids={}
+MultiBot.spells={}
+MultiBot.spellbook={appendSpellId=function(_,id) ids[#ids+1]=id end}
+assert(comm.RequestSpellbook('Bot'))
+local spellToken=bridge.spellbookActive.token
+receive('SB_ITEM','Bot~stale~78~0')
+receive('SB_ITEM','Bot~'..spellToken..'~78~1')
+receive('SB_ITEM','Bot~'..spellToken..'~1680~0')
+assert(#ids==2 and ids[1]==78 and ids[2]==1680 and MultiBot.spells.Bot[78]==false and MultiBot.spells.Bot[1680])
+SlashCmdList={}
+dofile('Core/MultiBotPanel.lua')
+bridge.connected, bridge.panelActionCapable = true, true
 dofile('Core/MultiBotThrottle.lua')
 MultiBot.Throttle_Init()
 assert(SendChatMessage == nativeSend)
 SendChatMessage('human guild message', 'GUILD')
 assert(#chat == 1)
-MultiBot.SendChatMessage('bot command', 'WHISPER', nil, 'Bot')
+SlashCmdList.MBOTCAST('Bot 78')
 assert(#chat == 1)
 frames[1].scripts.OnUpdate(frames[1], 0)
-assert(#chat == 2 and chat[2][1] == 'bot command')
+assert(#chat == 1 and sent[#sent][1]=='RUN' and sent[#sent][2]:match('^SPELLBOOK_CAST~Bot~mctl%d+%-%d+~78$'))
 print('MultiBot audit: identity negotiation/frames/actions, timeout/error lifecycle, closed bank and chat isolation passed')

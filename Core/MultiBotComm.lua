@@ -41,6 +41,7 @@ local BOT_TARGET_RESOLVE_CAPABILITY = "BOT_TARGET_RESOLVE_V1"
 -- Keep capability-to-state mapping outside Comm.HandleAddonMessage so each
 -- capability does not consume a separate Lua 5.1 upvalue in that dispatcher.
 local CAPABILITY_STATE_FIELDS = {
+  PANEL_ACTION_V1 = "panelActionCapable",
   [STATE_FRAMING_CAPABILITY] = "stateFramingCapable",
   [STRATEGY_MUTATION_CAPABILITY] = "strategyMutationCapable",
   ["SUMMON_V1"] = "summonCapable",
@@ -5810,8 +5811,8 @@ local function parseBridgeProfessionPayload(payload)
   end
 
   local professions = {}
-  for token in string.gmatch(professionPayload or "", "([^;]+)") do
-    token = trim(urlDecodeField(token))
+  for rawToken in string.gmatch(professionPayload or "", "([^;]+)") do
+    local token = trim(urlDecodeField(rawToken))
 
     local profession, value = splitOnce(token, ":")
     profession = string.lower(trim(profession or ""))
@@ -7960,8 +7961,8 @@ local function handleCapabilityMessage(opcode, payload, state)
       resetCapabilityFlags(state)
     end
 
-    for capability in string.gmatch(payload or "", "([^,]+)") do
-      capability = trim(capability)
+    for rawCapability in string.gmatch(payload or "", "([^,]+)") do
+      local capability = trim(rawCapability)
       local stateField = CAPABILITY_STATE_FIELDS[capability]
       if stateField then
         state[stateField] = true
@@ -8711,6 +8712,8 @@ function Comm.HandleAddonMessage(prefix, message, distribution, sender)
     maybeResolveCapabilityFallback(state.connectionGeneration)
   end
 
+  if MultiBot.PanelReply and MultiBot.PanelReply(opcode, payload) then return true end
+
   if opcode == "HELLO_ACK" then
     local protocol, serverName = splitOnce(payload, "~")
     local wasConnected = state.connected == true
@@ -8757,6 +8760,10 @@ function Comm.HandleAddonMessage(prefix, message, distribution, sender)
   end
 
   if handleCapabilityMessage(opcode, payload, state) then
+    if state.panelActionCapable and state.capabilitiesResolved and MultiBot.accountCheckPending then
+      MultiBot.accountCheckPending = nil
+      MultiBot.SendChatMessage(".account", "SAY")
+    end
     return true
   end
 
@@ -9988,17 +9995,21 @@ function Comm.HandleAddonMessage(prefix, message, distribution, sender)
 
   if opcode == "SB_ITEM" then
     local botName, rest = splitOnce(payload or "", "~")
-    local token, spellId = splitOnce(rest or "", "~")
+    local token, entry = splitOnce(rest or "", "~")
+    local id, ignored = splitOnce(entry or "", "~")
+    local spellId = tonumber(id)
 
     state.connected = true
     state.lastError = nil
 
-    if getActiveSpellbookRequest(botName, token) then
+    if spellId and spellId > 0 and getActiveSpellbookRequest(botName, token) then
+      MultiBot.spells[botName] = MultiBot.spells[botName] or {}
+      MultiBot.spells[botName][spellId] = ignored ~= "1"
       local spellbook = getSpellbookFrame()
       if spellbook and spellbook.appendSpellId then
-        spellbook:appendSpellId(tonumber(spellId or "0") or 0, trim(botName))
+        spellbook:appendSpellId(spellId, trim(botName))
       elseif MultiBot and MultiBot.addSpellById then
-        MultiBot.addSpellById(tonumber(spellId or "0") or 0, trim(botName))
+        MultiBot.addSpellById(spellId, trim(botName))
       end
     end
 

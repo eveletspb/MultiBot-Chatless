@@ -28,7 +28,6 @@ function MultiBot.Throttle_Init()
     debugApi.AddDuration(counterName, elapsed)
   end
 
-  local orig_SendChatMessage = SendChatMessage
 
   -- Read configured throttle values through centralized config helpers.
   local rate = (MultiBot.GetThrottleRate and MultiBot.GetThrottleRate()) or 5
@@ -50,7 +49,7 @@ function MultiBot.Throttle_Init()
     while tokens >= 1 and #queue > 0 do
       local item = table.remove(queue, 1)
       -- IMPORTANT: passer la borne haute à unpack (Lua 5.1)
-      orig_SendChatMessage(unpack(item.args, 1, item.args.n))
+      MultiBot.SendPanelAction(unpack(item.args, 1, item.args.n))
       perfCount("throttle.sent")
       tokens = tokens - 1
 
@@ -77,7 +76,6 @@ function MultiBot.Throttle_Init()
   end
 
   MultiBot._throttleInited = true
-  MultiBot._throttleOrig   = orig_SendChatMessage
   if DEFAULT_CHAT_FRAME then
     DEFAULT_CHAT_FRAME:AddMessage(string.format(MultiBot.L("tips.sliders.throttleinstalled") .. " (%.0f msg/s, rafale %d)", RATE_PER_SEC, BURST))
   end

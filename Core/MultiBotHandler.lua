@@ -1503,7 +1503,7 @@ function MultiBot.HandleMultiBotEvent(event, ...)
             ReconnectExistingGroupBots("entering-world")
         end
 
-        MultiBot.SendChatMessage(".account", "SAY")
+        MultiBot.accountCheckPending = true
 
         if(MultiBot.init == nil) then
             MultiBot.init = true

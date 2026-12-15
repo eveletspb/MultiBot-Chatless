@@ -470,7 +470,7 @@ MultiBot.SpellToMacro = function(pName, pSpell, pTexture)
 		if MultiBot.spellbook and MultiBot.spellbook.icons then
 			icon = MultiBot.spellbook.icons[pTexture] or 1
 		end
-		CreateMacro(tMacro, icon, "/t " .. pName .. " cast " .. pSpell, true)
+		CreateMacro(tMacro, icon, "/mbotcast " .. pName .. " " .. pSpell, true)
 	end
 	PickupMacro(tMacro)
 end

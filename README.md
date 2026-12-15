@@ -208,23 +208,15 @@ Open MultiBot with any of these slash commands:
 
 You can also open the addon from its minimap button.
 
-When the Bridge is available, supported UI actions automatically use the structured bridge-first path; you do not need to type protocol commands manually.
+For panel controls, use a server advertising `PANEL_ACTION_V1`. The addon queue
+translates button actions to typed MBOT packets. Local notices stay in the UI.
+If the bridge is unavailable the queue does not fall back to ordinary chat.
+Existing player-created macros remain untouched. Regenerate spell macros to use
+the addon command /mbotcast with a bot name and spell ID.
 
----
-
-# Current Status
-
-The major read paths and a large part of the action surface are now bridge-first and runtime validated.
-
-The project is **not declared fully chatless yet**. Remaining `SendChatMessage` paths are handled family by family so that useful manual commands are not removed accidentally and legacy compatibility is not broken without testing.
-
-The next normal roadmap item is a targeted audit of collective:
-
-```text
-follow
-attack
-stay
-```
+Administrative actions use the player's server permissions. Some commands can
+still produce system messages. A dispatch acknowledgement means the command
+reached the server handler and does not guarantee its game effect.
 
 No generic arbitrary Playerbots command executor is planned.
 

@@ -1,5 +1,8 @@
 MultiBot = CreateFrame("Frame", nil, UIParent)
-MultiBot.SendChatMessage = SendChatMessage
+function MultiBot.SendChatMessage(...)
+  MultiBot.Throttle_Init()
+  return MultiBot.SendChatMessage(...)
+end
 
 local function ensureValue(root, key, defaultValue)
   if root[key] == nil then

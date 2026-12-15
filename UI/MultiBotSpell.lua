@@ -298,13 +298,10 @@ MultiBot.setSpell = function(pIndex, pSpell, pName)
 		tOverlay.buttons["C" .. tIndex]:SetChecked(MultiBot.spells[pName][pSpell[1]])
 		tOverlay.buttons["C" .. tIndex].doClick = function(pButton)
 			local tName = pButton.getName()
-			local tAction = ""
 			MultiBot.spells[tName][pButton.spell] = MultiBot.IF(MultiBot.spells[tName][pButton.spell], false, true)
 			pButton:SetChecked(MultiBot.spells[tName][pButton.spell])
-			for id, state in pairs(MultiBot.spells[tName]) do
-				if(state == false) then tAction = tAction .. MultiBot.IF(tAction == "", "ss +", ", +") .. id end
-			end
-			MultiBot.ActionToTarget(MultiBot.IF(tAction == "", "ss -" .. pButton.spell, tAction), tName)
+			local enabled = MultiBot.spells[tName][pButton.spell]
+			MultiBot.ActionToTarget((enabled and "ss -" or "ss +") .. pButton.spell, tName)
 		end
 	else
 		tOverlay.buttons["S" .. tIndex].spell = 0
