@@ -2295,7 +2295,9 @@ function Comm.RunStrategyCommand(scope, target, stateScope, changes, callback)
   end
 
   if MultiBot and type(MultiBot.TimerAfter) == "function" then
-    MultiBot.TimerAfter(STRATEGY_MUTATION_TIMEOUT_SECONDS, function()
+    -- A carried stone can wait for a demon summon (12s readiness + 3.5s application).
+    local stone = scope == "BOT" and stateScope == "N" and (changes == "+firestone" or changes == "+spellstone")
+    MultiBot.TimerAfter(stone and 17 or STRATEGY_MUTATION_TIMEOUT_SECONDS, function()
       local bridge = ensureBridgeState()
       if not bridge.strategyMutationCommands[token] then
         return
